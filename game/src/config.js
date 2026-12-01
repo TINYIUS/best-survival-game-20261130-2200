@@ -1,0 +1,54 @@
+// Tuning for Emberwild: every number the world, the player and the wolves live by.
+// A full day is DAY_LENGTH seconds of light and NIGHT_LENGTH seconds of dark; hunger
+// empties in about four minutes, so a player must keep gathering and eating.
+export const STEP = 1 / 60;
+export const WORLD = { width: 2600, height: 1800 };
+export const DAY_LENGTH = 100;
+export const NIGHT_LENGTH = 50;
+export const CYCLE = DAY_LENGTH + NIGHT_LENGTH;
+
+export const PLAYER = {
+  radius: 16,
+  speed: 178,
+  maxHealth: 100,
+  maxHunger: 100,
+  attackRange: 82,
+  attackArc: Math.PI * 0.62,
+  attackDamage: 1,
+  attackCooldown: 0.45,
+  gatherRange: 62,
+  gatherRate: 2.2, // resource units per second of gathering
+};
+
+export const WOLF = {
+  radius: 15,
+  speed: 136,
+  hp: 3,
+  damage: 8,
+  biteCooldown: 1.0,
+  fireKeepAway: 150, // wolves will not step inside a campfire's glow
+  nightSpawn: 2, // wolves at the first nightfall, +1 each later night
+  maxWolves: 7,
+};
+
+export const COSTS = {
+  campfire: { wood: 5, stone: 3 },
+  shelter: { wood: 8, stone: 2 },
+};
+
+export const FOOD = {
+  berryHunger: 18,
+  rawMeatHunger: 10,
+  rawMeatHealth: -4,
+  cookedMeatHunger: 45,
+  cookedMeatHealth: 6,
+};
+
+export const HUNGER_DRAIN = 100 / 240; // per second while calm
+export const RAIN_HUNGER_MULT = 1.5;
+export const STARVE_DAMAGE = 3; // health per second at zero hunger: more than fire and shelter heal together, so hunger stays a real threat
+export const FIRE_HEAL = 0.6; // health per second near a campfire
+export const SHELTER_HEAL = 1.6; // health per second near a shelter
+export const FIRE_RADIUS = 150; // light and warmth radius of a campfire
+
+export const BEST_KEY = 'emberwild.best.days';

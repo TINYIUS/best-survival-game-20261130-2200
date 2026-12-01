@@ -29,15 +29,23 @@ export const WOLF = {
   fireKeepAway: 150, // wolves will not step inside a campfire's glow
   nightSpawn: 2, // wolves at the first nightfall, +1 each later night
   maxWolves: 7,
+  trapCooldown: 1.2, // seconds before the same wolf can be cut by a trap again
+};
+
+export const TRAP = {
+  radius: 24,
+  damage: 1,
 };
 
 export const COSTS = {
   campfire: { wood: 5, stone: 3 },
   shelter: { wood: 8, stone: 2 },
+  trap: { wood: 4, stone: 2 },
 };
 
 export const FOOD = {
   berryHunger: 18,
+  mushroomHunger: 12,
   rawMeatHunger: 10,
   rawMeatHealth: -4,
   cookedMeatHunger: 45,

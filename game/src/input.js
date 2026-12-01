@@ -1,5 +1,5 @@
 // Keyboard and mouse: WASD or arrows to walk, mouse to aim, click to swing the axe,
-// E to gather, 1/2 to build, 3/5 to eat, 4 to cook at a fire. Edge-triggered actions
+// E to gather, 1/2/7 to build, 3/5/6 to eat, 4 to cook at a fire. Edge-triggered actions
 // are handed out once through takeActions(), held keys through direction() and gatherHeld.
 export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
@@ -9,6 +9,8 @@ export const ACTION_EAT_BERRY = 16;
 export const ACTION_COOK = 32;
 export const ACTION_EAT_COOKED = 64;
 export const ACTION_MUTE = 128;
+export const ACTION_BUILD_TRAP = 256;
+export const ACTION_EAT_MUSHROOM = 512;
 
 const KEY_ACTIONS = {
   Space: ACTION_CONFIRM,
@@ -20,6 +22,8 @@ const KEY_ACTIONS = {
   Digit3: ACTION_EAT_BERRY,
   Digit4: ACTION_COOK,
   Digit5: ACTION_EAT_COOKED,
+  Digit6: ACTION_EAT_MUSHROOM,
+  Digit7: ACTION_BUILD_TRAP,
   KeyM: ACTION_MUTE,
 };
 

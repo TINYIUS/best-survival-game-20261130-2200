@@ -3,7 +3,7 @@
 // and weather rhythms that drive them all. No rendering lives here, only rules.
 import {
   BEST_KEY, COSTS, CYCLE, DAY_LENGTH, FIRE_HEAL, FIRE_RADIUS, FOOD, HUNGER_DRAIN,
-  NIGHT_LENGTH, PLAYER, RAIN_HUNGER_MULT, SHELTER_HEAL, STARVE_DAMAGE, WOLF, WORLD,
+  NIGHT_LENGTH, PLAYER, RAIN_HUNGER_MULT, SHELTER_HEAL, STARVE_DAMAGE, TRAP, WOLF, WORLD,
 } from './config.js';
 
 export const EVENT_NONE = 0;
@@ -23,8 +23,9 @@ const NODE_KINDS = {
   tree: { resource: 'wood', max: 3, radius: 22 },
   rock: { resource: 'stone', max: 3, radius: 20 },
   bush: { resource: 'berry', max: 4, radius: 18 },
+  mushroom: { resource: 'mushroom', max: 3, radius: 14 },
 };
-const RESOURCE_LABEL = { wood: 'wood', stone: 'stone', berry: 'berries', meat: 'raw meat', cooked: 'cooked meat' };
+const RESOURCE_LABEL = { wood: 'wood', stone: 'stone', berry: 'berries', mushroom: 'mushrooms', meat: 'raw meat', cooked: 'cooked meat' };
 const POND = { x: 2050, y: 420, rx: 230, ry: 150 };
 
 function dist(ax, ay, bx, by) {
@@ -65,11 +66,12 @@ function scatterNodes(rng) {
   place('tree', 96, 74);
   place('rock', 38, 90);
   place('bush', 30, 90);
+  place('mushroom', 26, 70);
   return nodes;
 }
 
 function scatterDecor(rng) {
-  const decor = { tufts: [], flowers: [], stones: [] };
+  const decor = { tufts: [], flowers: [], stones: [], patches: [], fireflies: [] };
   for (let i = 0; i < 420; i += 1) {
     decor.tufts.push({ x: rng.range(30, WORLD.width - 30), y: rng.range(30, WORLD.height - 30), s: rng.range(0.7, 1.4), ph: rng.range(0, 6.28) });
   }
@@ -78,6 +80,14 @@ function scatterDecor(rng) {
   }
   for (let i = 0; i < 60; i += 1) {
     decor.stones.push({ x: rng.range(40, WORLD.width - 40), y: rng.range(40, WORLD.height - 40), r: rng.range(3, 8) });
+  }
+  // Soft darker grass patches, so the ground reads as meadow, not flat paint.
+  for (let i = 0; i < 70; i += 1) {
+    decor.patches.push({ x: rng.range(60, WORLD.width - 60), y: rng.range(60, WORLD.height - 60), rx: rng.range(46, 130), ry: rng.range(26, 70), tone: rng.pick(['#5d8a44', '#6a9a4e', '#557f3e']) });
+  }
+  // Fireflies that only the night shows, drifting over the clearing.
+  for (let i = 0; i < 42; i += 1) {
+    decor.fireflies.push({ x: rng.range(60, WORLD.width - 60), y: rng.range(60, WORLD.height - 60), ph: rng.range(0, 6.28), sp: rng.range(0.3, 0.9) });
   }
   return decor;
 }
@@ -92,10 +102,11 @@ export function createWorld(rng) {
     nextRainAt: 55,
     rainDrops: [],
     player: null,
-    inv: { wood: 0, stone: 0, berry: 0, meat: 0, cooked: 0 },
+    inv: { wood: 0, stone: 0, berry: 0, mushroom: 0, meat: 0, cooked: 0 },
     nodes: [],
     fires: [],
     shelters: [],
+    traps: [],
     wolves: [],
     particles: [],
     floaters: [],
@@ -130,10 +141,11 @@ export function createWorld(rng) {
         hurtT: 0,
         moving: false,
       };
-      state.inv = { wood: 0, stone: 0, berry: 0, meat: 0, cooked: 0 };
+      state.inv = { wood: 0, stone: 0, berry: 0, mushroom: 0, meat: 0, cooked: 0 };
       state.nodes = scatterNodes(rng);
       state.fires = [];
       state.shelters = [];
+      state.traps = [];
       state.wolves = [];
       state.particles = [];
       state.floaters = [];
@@ -191,6 +203,18 @@ function burst(state, x, y, color, n, speed) {
   }
 }
 
+/** A wolf brought down — by axe or by trap — drops its meat and is counted once. */
+function wolfDown(state, index) {
+  const w = state.wolves[index];
+  state.wolves.splice(index, 1);
+  state.inv.meat += 1;
+  state.stats.wolvesDown += 1;
+  burst(state, w.x, w.y, '#8a97a8', 16, 140);
+  addFloater(state, w.x, w.y - 30, '+1 raw meat', '#ffd27a');
+  addMessage(state, 'Wolf driven off — its meat is yours.');
+  return EVENT_WOLF_DOWN;
+}
+
 function nearestNode(state, x, y, maxDist) {
   let best = null;
   let bestD = maxDist;
@@ -232,7 +256,7 @@ function spawnWolves(state) {
     const r = 520 + Math.random() * 160;
     const x = Math.max(60, Math.min(WORLD.width - 60, p.x + Math.cos(angle) * r));
     const y = Math.max(60, Math.min(WORLD.height - 60, p.y + Math.sin(angle) * r));
-    state.wolves.push({ x, y, hp: WOLF.hp, biteCd: 0, growlT: Math.random() * 2, hurtT: 0, phase: Math.random() * 6.28 });
+    state.wolves.push({ x, y, hp: WOLF.hp, radius: WOLF.radius, biteCd: 0, trapCd: 0, growlT: Math.random() * 2, hurtT: 0, phase: Math.random() * 6.28 });
   }
   addMessage(state, `Night ${state.day}: ${count} wolves prowl the wood…`);
 }
@@ -343,12 +367,12 @@ function stepWorld(state, dt, input) {
       target.amount -= 1;
       state.inv[res] += 1;
       state.stats.gathered += 1;
-      burst(state, target.x, target.y - 10, res === 'wood' ? '#c98f4e' : res === 'stone' ? '#b9bec7' : '#e86a7a', 6, 70);
+      burst(state, target.x, target.y - 10, res === 'wood' ? '#c98f4e' : res === 'stone' ? '#b9bec7' : res === 'mushroom' ? '#f2c94c' : '#e86a7a', 6, 70);
       addFloater(state, target.x, target.y - 34, `+1 ${RESOURCE_LABEL[res]}`, '#ffe9a8');
       events |= EVENT_CHOP;
       if (target.amount <= 0) {
         target.regrowIn = 90;
-        addMessage(state, target.kind === 'tree' ? 'The pine is felled — it will regrow.' : target.kind === 'rock' ? 'The rock is picked clean.' : 'The bush is picked bare — berries return in time.');
+        addMessage(state, target.kind === 'tree' ? 'The pine is felled — it will regrow.' : target.kind === 'rock' ? 'The rock is picked clean.' : target.kind === 'mushroom' ? 'The mushrooms are picked — more will sprout.' : 'The bush is picked bare — berries return in time.');
       }
     }
   } else {
@@ -376,6 +400,7 @@ function stepWorld(state, dt, input) {
       if (bx < 60 || bx > WORLD.width - 60 || by < 60 || by > WORLD.height - 60) continue;
       const clash = state.fires.some((f) => dist(bx, by, f.x, f.y) < minGap)
         || state.shelters.some((s) => dist(bx, by, s.x, s.y) < minGap)
+        || state.traps.some((t) => dist(bx, by, t.x, t.y) < minGap)
         || state.nodes.some((n) => dist(bx, by, n.x, n.y) < n.radius + 12);
       if (!clash) return { x: bx, y: by };
     }
@@ -410,6 +435,12 @@ function stepWorld(state, dt, input) {
       addMessage(state, 'Shelter built — rest beside it to heal.');
     });
   }
+  if (input.buildTrap) {
+    tryBuild('spike trap', COSTS.trap, 58, (x, y) => {
+      state.traps.push({ x, y });
+      addMessage(state, 'Spike trap set — wolves that cross it will bleed.');
+    });
+  }
 
   // ---- eating and cooking: berries now, meat cooked at the fire ----
   if (input.eatBerry) {
@@ -420,6 +451,15 @@ function stepWorld(state, dt, input) {
       addFloater(state, p.x, p.y - 30, `+${FOOD.berryHunger} hunger`, '#ffb3c0');
       events |= EVENT_EAT;
     } else addMessage(state, 'No berries — gather some from a bush.');
+  }
+  if (input.eatMushroom) {
+    if (state.inv.mushroom > 0) {
+      state.inv.mushroom -= 1;
+      p.hunger = Math.min(PLAYER.maxHunger, p.hunger + FOOD.mushroomHunger);
+      state.stats.eaten += 1;
+      addFloater(state, p.x, p.y - 30, `+${FOOD.mushroomHunger} hunger`, '#f2c94c');
+      events |= EVENT_EAT;
+    } else addMessage(state, 'No mushrooms — look for them in the shade of the pines.');
   }
   if (input.eatCooked) {
     if (state.inv.cooked > 0) {
@@ -465,15 +505,7 @@ function stepWorld(state, dt, input) {
       w.y += Math.sin(ang) * kb * dt * 8;
       burst(state, w.x, w.y, '#c94f43', 8, 110);
       addFloater(state, w.x, w.y - 24, 'hit!', '#ffb3a0');
-      if (w.hp <= 0) {
-        state.wolves.splice(i, 1);
-        state.inv.meat += 1;
-        state.stats.wolvesDown += 1;
-        burst(state, w.x, w.y, '#8a97a8', 16, 140);
-        addFloater(state, w.x, w.y - 30, '+1 raw meat', '#ffd27a');
-        addMessage(state, 'Wolf driven off — its meat is yours.');
-        events |= EVENT_WOLF_DOWN;
-      }
+      if (w.hp <= 0) events |= wolfDown(state, i);
     }
   }
 
@@ -481,8 +513,24 @@ function stepWorld(state, dt, input) {
   for (let i = state.wolves.length - 1; i >= 0; i -= 1) {
     const w = state.wolves[i];
     if (w.biteCd > 0) w.biteCd -= dt;
+    if (w.trapCd > 0) w.trapCd -= dt;
     if (w.hurtT > 0) w.hurtT -= dt;
     w.phase += dt;
+    // A spike trap cuts any wolf that crosses it.
+    if (w.trapCd <= 0) {
+      for (const t of state.traps) {
+        if (dist(w.x, w.y, t.x, t.y) < TRAP.radius + WOLF.radius * 0.6) {
+          w.hp -= TRAP.damage;
+          w.hurtT = 0.3;
+          w.trapCd = WOLF.trapCooldown;
+          burst(state, w.x, w.y, '#c94f43', 8, 110);
+          addFloater(state, w.x, w.y - 24, 'trap!', '#ffb3a0');
+          if (w.hp <= 0) events |= wolfDown(state, i);
+          break;
+        }
+      }
+      if (w.hp <= 0) continue;
+    }
     const d = dist(w.x, w.y, p.x, p.y);
     const fire = nearestFire(state, w.x, w.y);
     let ax = 0;

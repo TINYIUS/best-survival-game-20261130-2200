@@ -9,7 +9,7 @@ import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createSounds } from './audio.js';
 import { createWorld, EVENT_BUILD, EVENT_CHOP, EVENT_COOK, EVENT_EAT, EVENT_HIT, EVENT_NIGHT, EVENT_OVER, EVENT_SWING, EVENT_WOLF_DOWN } from './world.js';
-import { ACTION_BUILD_FIRE, ACTION_BUILD_SHELTER, ACTION_CONFIRM, ACTION_COOK, ACTION_EAT_BERRY, ACTION_EAT_COOKED, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
+import { ACTION_BUILD_FIRE, ACTION_BUILD_SHELTER, ACTION_BUILD_TRAP, ACTION_CONFIRM, ACTION_COOK, ACTION_EAT_BERRY, ACTION_EAT_COOKED, ACTION_EAT_MUSHROOM, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { stageShot } from './shots.js';
 
@@ -105,7 +105,7 @@ function runGame() {
   // mute) are handled at once; world actions (build, eat, cook) wait for the next
   // world step, so a key pressed between steps is never swallowed by a fast frame.
   let pendingWorldActions = 0;
-  const WORLD_ACTIONS = ACTION_BUILD_FIRE | ACTION_BUILD_SHELTER | ACTION_EAT_BERRY | ACTION_COOK | ACTION_EAT_COOKED;
+  const WORLD_ACTIONS = ACTION_BUILD_FIRE | ACTION_BUILD_SHELTER | ACTION_BUILD_TRAP | ACTION_EAT_BERRY | ACTION_EAT_MUSHROOM | ACTION_COOK | ACTION_EAT_COOKED;
 
   function handleActions(actions) {
     if (actions & ACTION_MUTE) {
@@ -140,7 +140,9 @@ function runGame() {
       attack: input.takeAttack(),
       buildFire: Boolean(actions & ACTION_BUILD_FIRE),
       buildShelter: Boolean(actions & ACTION_BUILD_SHELTER),
+      buildTrap: Boolean(actions & ACTION_BUILD_TRAP),
       eatBerry: Boolean(actions & ACTION_EAT_BERRY),
+      eatMushroom: Boolean(actions & ACTION_EAT_MUSHROOM),
       cook: Boolean(actions & ACTION_COOK),
       eatCooked: Boolean(actions & ACTION_EAT_COOKED),
     });

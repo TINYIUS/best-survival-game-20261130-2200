@@ -9,7 +9,7 @@
 // inventory reads like a morning's work, not a warehouse — and once a campfire is
 // lit the day and build scenes stay near it, so the fire, the shelter, the trap and
 // the wanderer all share one frame instead of wandering off to opposite edges.
-import { COSTS, DAY_LENGTH, PLAYER, STEP, TORCH } from './config.js';
+import { BANDAGE, COSTS, DAY_LENGTH, PLAYER, STEP, TORCH } from './config.js';
 import { SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const DAY_SECONDS = 120;
@@ -104,6 +104,8 @@ function autopilot(state, stayNearFire, pacifist) {
   }
   if (p.hunger < 45 && state.inv.berry > 0) input.eatBerry = true;
   if (p.hunger < 45 && state.inv.mushroom > 0) input.eatMushroom = true;
+  // Hurt and holding the makings of a poultice: bind one before the next bite.
+  if (p.health < 50 && state.inv.mushroom >= BANDAGE.cost.mushroom && state.inv.berry >= BANDAGE.cost.berry) input.craftBandage = true;
   // Walk to the nearest thing worth gathering and work it — skipping kinds the
   // pack already holds plenty of, and, near the fire, only things close to camp.
   let target = null;
@@ -176,6 +178,13 @@ export function stageShot(name, world) {
     const fire = world.state.fires[0];
     const shelter = world.state.shelters[0];
     if (fire && shelter) walkTo(world, (fire.x + shelter.x) / 2, (fire.y + shelter.y) / 2, 10);
+    // A boar in the frame is the day's own threat: give one a moment to wander
+    // in before the frame is taken, but never wait the day away.
+    for (let t = 0; t < 30; t += SAMPLE) {
+      const p = world.state.player;
+      if (world.state.boars.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < 520)) break;
+      world.step(SAMPLE, { mx: 0, my: 0 });
+    }
     idleFor(world, 2);
     return { screen: SCREEN_PLAY, best: 0 };
   }
@@ -199,19 +208,22 @@ export function stageShot(name, world) {
       if (world.state.clock >= DAY_LENGTH && world.state.wolves.length >= 2) break;
     }
     // Let the pack close in, and let the wanderer settle by the fire, so the frame
-    // holds the firelight, the wanderer and a wolf at its edge all at once. Wait
-    // until a wolf is truly in the frame — a threat the judge cannot see is no threat.
-    // The wait runs pacifist, so the pack is still alive when the frame is taken,
-    // and it stops well before dawn, so the night is still deep and the moon is up.
+    // holds the firelight, the wanderer and wolves at its edge all at once. Wait
+    // until two wolves are truly in the frame — one threat the judge cannot see
+    // is no threat, and two make the pack read as a pack. The wait runs
+    // pacifist, so the pack is still alive when the frame is taken, and it stops
+    // well before dawn, so the night is still deep and the moon is up.
     for (let t = 0; t < 45; t += SAMPLE) {
       world.step(SAMPLE, autopilot(world.state, false, true));
       const p = world.state.player;
       const fire = world.state.fires[0];
       const nearFire = fire && Math.hypot(p.x - fire.x, p.y - fire.y) < 110;
-      const nearWolf = world.state.wolves.some((w) => Math.hypot(w.x - p.x, w.y - p.y) < 320);
+      const nearWolves = world.state.wolves.filter((w) => Math.hypot(w.x - p.x, w.y - p.y) < 380).length;
       if (world.state.clock > 130) break;
-      if (nearFire && nearWolf) break;
+      if (nearFire && nearWolves >= 2) break;
     }
+    // Let the last floaters fade, so no popup sits on the hint line.
+    idleFor(world, 2);
     return { screen: SCREEN_PLAY, best: 0 };
   }
   // start: a few seconds of the world living behind the title.

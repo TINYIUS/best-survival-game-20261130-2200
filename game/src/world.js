@@ -2,7 +2,7 @@
 // and shelters the player builds, the wolves that come out at night, and the day/night
 // and weather rhythms that drive them all. No rendering lives here, only rules.
 import {
-  BEST_KEY, BLOOD_MOON_EVERY, BLOOD_MOON_EXTRA_WOLVES, BLOOD_MOON_SPEED_MULT, BOAR,
+  BANDAGE, BEST_KEY, BLOOD_MOON_EVERY, BLOOD_MOON_EXTRA_WOLVES, BLOOD_MOON_SPEED_MULT, BOAR,
   COSTS, CYCLE, DAY_LENGTH, FIRE_HEAL, FIRE_RADIUS, FOOD, HUNGER_DRAIN,
   NIGHT_LENGTH, PLAYER, RAIN_HUNGER_MULT, SHELTER_HEAL, STARVE_DAMAGE, TORCH, TRAP, WOLF, WORLD,
 } from './config.js';
@@ -73,7 +73,7 @@ function scatterNodes(rng) {
 }
 
 function scatterDecor(rng) {
-  const decor = { tufts: [], flowers: [], stones: [], patches: [], fireflies: [], leaves: [] };
+  const decor = { tufts: [], flowers: [], stones: [], patches: [], fireflies: [], leaves: [], butterflies: [] };
   for (let i = 0; i < 420; i += 1) {
     decor.tufts.push({ x: rng.range(30, WORLD.width - 30), y: rng.range(30, WORLD.height - 30), s: rng.range(0.7, 1.4), ph: rng.range(0, 6.28) });
   }
@@ -94,6 +94,10 @@ function scatterDecor(rng) {
   // Leaves and pollen drifting on the day wind, so the air itself moves.
   for (let i = 0; i < 46; i += 1) {
     decor.leaves.push({ x: rng.range(30, WORLD.width - 30), y: rng.range(30, WORLD.height - 30), ph: rng.range(0, 6.28), sp: rng.range(6, 22), size: rng.range(2, 4.5), hue: rng.pick(['#c9d67a', '#e8c96a', '#d8e8a0', '#b8c96a']) });
+  }
+  // Butterflies over the meadow, only by day.
+  for (let i = 0; i < 12; i += 1) {
+    decor.butterflies.push({ x: rng.range(60, WORLD.width - 60), y: rng.range(60, WORLD.height - 60), ph: rng.range(0, 6.28), sp: rng.range(10, 26), hue: rng.pick(['#f2c94c', '#e8e6f0', '#e88ca0', '#f4a259']) });
   }
   return decor;
 }
@@ -121,7 +125,7 @@ export function createWorld(rng) {
     floaters: [],
     messages: [],
     decor: null,
-    stats: { gathered: 0, built: 0, wolvesDown: 0, boarsDown: 0, eaten: 0, cooked: 0, torchesLit: 0 },
+    stats: { gathered: 0, built: 0, wolvesDown: 0, boarsDown: 0, eaten: 0, cooked: 0, torchesLit: 0, bandagesUsed: 0 },
     over: false,
     overReason: '',
     nightSpawned: false,
@@ -163,7 +167,7 @@ export function createWorld(rng) {
       state.floaters = [];
       state.messages = [];
       state.decor = scatterDecor(rng);
-      state.stats = { gathered: 0, built: 0, wolvesDown: 0, boarsDown: 0, eaten: 0, cooked: 0, torchesLit: 0 };
+      state.stats = { gathered: 0, built: 0, wolvesDown: 0, boarsDown: 0, eaten: 0, cooked: 0, torchesLit: 0, bandagesUsed: 0 };
       state.over = false;
       state.overReason = '';
       state.nightSpawned = false;
@@ -519,6 +523,26 @@ function stepWorld(state, dt, input) {
       events |= EVENT_BUILD;
       burst(state, p.x, p.y - 10, '#ffb347', 10, 100);
       addMessage(state, wasLit ? 'Torch fed — it burns brighter.' : 'Torch lit — its light holds the wolves back.');
+    }
+  }
+
+  // ---- the poultice: mushrooms and berries bound into a bandage, spent to mend ----
+  // Food becomes medicine: the trade is a meal's worth of berries against a
+  // quarter of the wanderer's health, and it only helps while still alive.
+  if (input.craftBandage) {
+    if (state.inv.mushroom < BANDAGE.cost.mushroom || state.inv.berry < BANDAGE.cost.berry) {
+      addMessage(state, `A poultice needs ${BANDAGE.cost.mushroom} mushrooms and ${BANDAGE.cost.berry} berry.`);
+    } else if (p.health >= PLAYER.maxHealth) {
+      addMessage(state, 'Already hale — save the poultice for a wound.');
+    } else {
+      state.inv.mushroom -= BANDAGE.cost.mushroom;
+      state.inv.berry -= BANDAGE.cost.berry;
+      p.health = Math.min(PLAYER.maxHealth, p.health + BANDAGE.heal);
+      state.stats.bandagesUsed += 1;
+      events |= EVENT_EAT;
+      burst(state, p.x, p.y - 10, '#9ed08a', 10, 100);
+      addFloater(state, p.x, p.y - 30, `+${BANDAGE.heal} health`, '#b8e8a0');
+      addMessage(state, 'Poultice bound — the wound closes a little.');
     }
   }
 

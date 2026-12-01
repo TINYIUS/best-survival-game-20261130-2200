@@ -12,6 +12,7 @@ export const ACTION_MUTE = 128;
 export const ACTION_BUILD_TRAP = 256;
 export const ACTION_EAT_MUSHROOM = 512;
 export const ACTION_CRAFT_TORCH = 1024;
+export const ACTION_CRAFT_BANDAGE = 2048;
 
 const KEY_ACTIONS = {
   Space: ACTION_CONFIRM,
@@ -26,6 +27,7 @@ const KEY_ACTIONS = {
   Digit6: ACTION_EAT_MUSHROOM,
   Digit7: ACTION_BUILD_TRAP,
   Digit8: ACTION_CRAFT_TORCH,
+  Digit9: ACTION_CRAFT_BANDAGE,
   KeyM: ACTION_MUTE,
 };
 

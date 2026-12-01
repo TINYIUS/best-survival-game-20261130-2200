@@ -60,6 +60,11 @@ export const BLOOD_MOON_EVERY = 3; // every third night the moon runs red
 export const BLOOD_MOON_EXTRA_WOLVES = 2;
 export const BLOOD_MOON_SPEED_MULT = 1.15;
 
+export const BANDAGE = {
+  cost: { mushroom: 2, berry: 1 },
+  heal: 25, // a poultice of mushrooms and berries, bound on the spot
+};
+
 export const COSTS = {
   campfire: { wood: 5, stone: 3 },
   shelter: { wood: 8, stone: 2 },

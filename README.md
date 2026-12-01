@@ -28,7 +28,8 @@ and see how many dawns you survive.
   and a **spike trap** (4 wood, 2 stone — wolves that cross it bleed).
 - **The threat** — wolves prowl at night, circling your firelight and rushing you
   when they can. Swing the axe to drive them off; a fallen wolf leaves raw meat.
-  Cook it — raw meat is a poor meal, cooked meat a good one.
+  Cook it — raw meat is a poor meal, cooked meat a good one. Bind a poultice
+  (2 mushrooms, 1 berry) to mend a wound when the pack has already bitten.
 - **Score** — days survived, wolves driven off, resources gathered.
 
 ## Controls
@@ -46,6 +47,8 @@ and see how many dawns you survive.
 | 5 | Eat cooked meat |
 | 6 | Eat mushrooms |
 | 7 | Build a spike trap (4 wood, 2 stone) |
+| 8 | Light a torch (2 wood, 1 mushroom) |
+| 9 | Bind a poultice (2 mushrooms, 1 berry, heals 25) |
 | P / Esc | Pause |
 | M | Mute |
 | Space / click | Start, restart |

@@ -1,8 +1,8 @@
 // Everything the eye sees: the wood, the pond, the campfires, the wolves, the wanderer,
 // the night that swallows the light — and the HUD, drawn in the same art as the world.
 // The world is always painted in daylight colours; dusk and night are laid over it.
-import { CYCLE, DAY_LENGTH, FIRE_RADIUS, PLAYER, WOLF, WORLD } from './config.js';
-import { POND } from './world.js';
+import { BLOOD_MOON_EVERY, BOAR, CYCLE, DAY_LENGTH, FIRE_RADIUS, PLAYER, TORCH, WOLF, WORLD } from './config.js';
+import { POND, currentObjective } from './world.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -44,17 +44,25 @@ export function createRenderer(canvas) {
 
   function camera(state, screen) {
     const p = state.player;
+    let cam;
     if (screen === SCREEN_TITLE) {
       // A slow drift over the clearing behind the title.
-      return {
+      cam = {
         x: WORLD.width / 2 + Math.cos(state.time * 0.05) * 260 - viewW / 2,
         y: WORLD.height / 2 + Math.sin(state.time * 0.04) * 180 - viewH / 2,
       };
+    } else {
+      cam = {
+        x: clamp(p.x - viewW / 2, 0, Math.max(0, WORLD.width - viewW)),
+        y: clamp(p.y - viewH / 2, 0, Math.max(0, WORLD.height - viewH)),
+      };
     }
-    return {
-      x: clamp(p.x - viewW / 2, 0, Math.max(0, WORLD.width - viewW)),
-      y: clamp(p.y - viewH / 2, 0, Math.max(0, WORLD.height - viewH)),
-    };
+    // A hit shakes the frame a touch, so a bite reads in the hands as well as the eyes.
+    if (p.hurtT > 0) {
+      cam.x += (Math.random() - 0.5) * 9 * p.hurtT;
+      cam.y += (Math.random() - 0.5) * 9 * p.hurtT;
+    }
+    return cam;
   }
 
   function drawGround(state, cam, daylight) {
@@ -75,7 +83,22 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-    // Grass tufts and flowers, swaying almost imperceptibly.
+    // Leaves and pollen riding the wind — only the day shows them. The drift
+    // wraps around the world, so the air never runs out of leaves.
+    if (daylight > 0.25) {
+      for (const leaf of state.decor.leaves) {
+        const drift = (leaf.x + state.time * leaf.sp) % WORLD.width;
+        const lx = drift + Math.sin(state.time * 0.4 + leaf.ph) * 30 - cam.x;
+        const ly = leaf.y + Math.cos(state.time * 0.3 + leaf.ph) * 14 - cam.y;
+        if (lx < -10 || lx > viewW + 10 || ly < -10 || ly > viewH + 10) continue;
+        ctx.globalAlpha = 0.55 * daylight;
+        ctx.fillStyle = leaf.hue;
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, leaf.size, leaf.size * 0.55, Math.sin(state.time + leaf.ph), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
     for (const t of state.decor.tufts) {
       const x = t.x - cam.x;
       const y = t.y - cam.y;
@@ -420,6 +443,116 @@ export function createRenderer(canvas) {
     }
   }
 
+  function drawBoar(b, cam, daylight) {
+    const x = b.x - cam.x;
+    const y = b.y - cam.y;
+    if (x < -100 || x > viewW + 100 || y < -100 || y > viewH + 100) return;
+    const bob = Math.sin(b.phase * 3) * 1.5;
+    // Drawn 1.25x life size, low and bristled: a boar reads nothing like a wolf.
+    ctx.save();
+    ctx.translate(x, y + bob);
+    if (b.charging) ctx.rotate(Math.sin(b.phase * 9) * 0.03);
+    ctx.scale(1.25, 1.25);
+    const brown = b.hurtT > 0 ? '#a08070' : mix('#7a5a3a', '#3a2c1c', 1 - daylight);
+    const dark = mix('#4a3520', '#241a10', 1 - daylight);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(0, 14, 24, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Body, low-slung and heavy at the shoulders.
+    ctx.fillStyle = brown;
+    ctx.beginPath();
+    ctx.ellipse(-2, 0, 28, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // A bristled ridge along the back.
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-24, -10);
+    ctx.quadraticCurveTo(0, -22, 22, -8);
+    ctx.stroke();
+    // Head down, snout forward, white tusks curving up.
+    ctx.fillStyle = brown;
+    ctx.beginPath();
+    ctx.arc(26, 2, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = mix('#8a6a4a', '#4a3626', 1 - daylight);
+    ctx.beginPath();
+    ctx.ellipse(34, 4, 7, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f4e8dc';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(30, 8);
+    ctx.quadraticCurveTo(34, 12, 33, 4);
+    ctx.moveTo(36, 8);
+    ctx.quadraticCurveTo(40, 12, 39, 4);
+    ctx.stroke();
+    // Small angry eye, and a curled tail.
+    ctx.fillStyle = '#1e1410';
+    ctx.beginPath();
+    ctx.arc(28, -3, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-28, -2);
+    ctx.quadraticCurveTo(-38, -6, -34, -14);
+    ctx.stroke();
+    // Short legs, mid-charge when it lowers its head.
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = 4.5;
+    const stride = Math.sin(b.phase * (b.charging ? 11 : 5)) * 4;
+    ctx.beginPath();
+    ctx.moveTo(-16, 10);
+    ctx.lineTo(-16 + stride, 19);
+    ctx.moveTo(16, 10);
+    ctx.lineTo(16 - stride, 19);
+    ctx.stroke();
+    ctx.restore();
+    if (b.hp < BOAR.hp) {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(x - 20, y - 32 + bob, 40, 5);
+      ctx.fillStyle = '#d94f43';
+      ctx.fillRect(x - 20, y - 32 + bob, 40 * (b.hp / BOAR.hp), 5);
+    }
+  }
+
+  // Red chevrons at the screen's edge, pointing at threats the camera cannot see:
+  // the danger shows itself before it arrives.
+  function drawThreatArrows(state, cam) {
+    const threats = [];
+    for (const w of state.wolves) threats.push(w);
+    for (const b of state.boars) threats.push(b);
+    if (threats.length === 0) return;
+    const cx = viewW / 2;
+    const cy = viewH / 2;
+    for (const t of threats) {
+      const sx = t.x - cam.x;
+      const sy = t.y - cam.y;
+      if (sx > 20 && sx < viewW - 20 && sy > 20 && sy < viewH - 20) continue;
+      const dx = sx - cx;
+      const dy = sy - cy;
+      const angle = Math.atan2(dy, dx);
+      const ex = clamp(cx + Math.cos(angle) * (viewW / 2 - 26), 26, viewW - 26);
+      const ey = clamp(cy + Math.sin(angle) * (viewH / 2 - 26), 26, viewH - 26);
+      const pulse = 0.65 + 0.35 * Math.abs(Math.sin(state.time * 5));
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(angle);
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = '#ff5a4a';
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-8, -8);
+      ctx.lineTo(-8, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawPlayer(state, cam, daylight) {
     const p = state.player;
     const x = p.x - cam.x;
@@ -481,6 +614,29 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(ax + Math.cos(axeAngle) * 5, ay + Math.sin(axeAngle) * 3, 7, 0, Math.PI * 2);
     ctx.fill();
+    // A lit torch in the off hand: a small flame that bobs as the wanderer walks.
+    if (state.torchT > 0) {
+      const flick = Math.sin(state.time * 11) * 1.5;
+      const tx = -14;
+      const ty = -2 + bob * 0.4;
+      ctx.strokeStyle = mix('#6b4a2c', '#33241a', 1 - daylight);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty + 10);
+      ctx.lineTo(tx, ty - 2);
+      ctx.stroke();
+      ctx.fillStyle = '#ff7a2a';
+      ctx.beginPath();
+      ctx.moveTo(tx - 5, ty - 2);
+      ctx.quadraticCurveTo(tx - 3, ty - 12 + flick, tx + flick * 0.5, ty - 15);
+      ctx.quadraticCurveTo(tx + 4, ty - 9, tx + 5, ty - 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffd27a';
+      ctx.beginPath();
+      ctx.arc(tx, ty - 6, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     if (p.swingT > 0) {
       ctx.strokeStyle = 'rgba(255,233,168,0.75)';
@@ -540,6 +696,24 @@ export function createRenderer(canvas) {
     for (const t of state.traps) hole(t.x, t.y, 60);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.drawImage(light, 0, 0, viewW, viewH);
+    // A lit torch warms the dark around the wanderer.
+    if (state.torchT > 0) {
+      const tx = state.player.x - cam.x;
+      const ty = state.player.y - cam.y;
+      const warm = ctx.createRadialGradient(tx, ty, 10, tx, ty, TORCH.lightRadius + 90);
+      warm.addColorStop(0, 'rgba(255,170,60,0.20)');
+      warm.addColorStop(1, 'rgba(255,170,60,0)');
+      ctx.fillStyle = warm;
+      ctx.beginPath();
+      ctx.arc(tx, ty, TORCH.lightRadius + 90, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // On a blood moon the whole night runs red.
+    const bloodMoon = state.day % BLOOD_MOON_EVERY === 0;
+    if (bloodMoon && daylight < 0.5) {
+      ctx.fillStyle = 'rgba(150,30,30,0.10)';
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
     // Dusk warms the light before the dark settles in.
     if (daylight > 0 && daylight < 1) {
       ctx.fillStyle = `rgba(255,130,50,${(1 - daylight) * 0.1})`;
@@ -547,6 +721,26 @@ export function createRenderer(canvas) {
     }
     // Stars overhead and fireflies low over the grass: the night has a sky of its own.
     if (daylight < 0.35) {
+      // The moon itself, high in the sky — red on a blood moon night. It hangs
+      // low on the right, clear of the score lines at the top.
+      const mx = viewW - 120;
+      const my = 170;
+      const moonGlow = ctx.createRadialGradient(mx, my, 8, mx, my, 64);
+      moonGlow.addColorStop(0, bloodMoon ? 'rgba(255,90,70,0.35)' : 'rgba(220,230,245,0.30)');
+      moonGlow.addColorStop(1, 'rgba(220,230,245,0)');
+      ctx.fillStyle = moonGlow;
+      ctx.beginPath();
+      ctx.arc(mx, my, 64, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = bloodMoon ? '#ff7a5e' : '#e8ecf4';
+      ctx.beginPath();
+      ctx.arc(mx, my, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = bloodMoon ? 'rgba(180,50,35,0.6)' : 'rgba(160,170,190,0.55)';
+      ctx.beginPath();
+      ctx.arc(mx - 8, my - 5, 5, 0, Math.PI * 2);
+      ctx.arc(mx + 9, my + 7, 3.5, 0, Math.PI * 2);
+      ctx.fill();
       const starA = (0.35 - daylight) / 0.35;
       ctx.fillStyle = '#e8ecf4';
       for (let i = 0; i < 70; i += 1) {
@@ -645,7 +839,7 @@ export function createRenderer(canvas) {
       ctx.arc(cx, cy, 9, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      ctx.fillStyle = '#dfe6f2';
+      ctx.fillStyle = state.day % BLOOD_MOON_EVERY === 0 ? '#ff7a5e' : '#dfe6f2';
       ctx.beginPath();
       ctx.arc(cx, cy, 8, 0, Math.PI * 2);
       ctx.fill();
@@ -661,6 +855,20 @@ export function createRenderer(canvas) {
     ctx.fillText(`Days survived: ${state.day - 1}`, viewW - pad, pad + 16);
     ctx.fillStyle = '#fff';
     ctx.fillText(`Wolves driven off: ${state.stats.wolvesDown}`, viewW - pad, pad + 36);
+    ctx.fillStyle = '#ffe9a8';
+    ctx.fillText(`Boars brought down: ${state.stats.boarsDown}`, viewW - pad, pad + 56);
+    // The current goal, under the score: one line that always says what to do next.
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.fillStyle = '#ffe9a8';
+    ctx.fillText(`◆ ${currentObjective(state)}`, viewW - pad, pad + 80);
+    // A lit torch shows its remaining burn beside the bars.
+    if (state.torchT > 0) {
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.fillStyle = '#ffb347';
+      ctx.fillText(`Torch ${Math.ceil(state.torchT)}s`, pad, pad + 62);
+      ctx.textAlign = 'right';
+    }
     ctx.textAlign = 'left';
     // Messages under the clock.
     ctx.font = '14px system-ui, sans-serif';
@@ -779,7 +987,7 @@ export function createRenderer(canvas) {
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.shadowColor = 'rgba(0,0,0,0.7)';
     ctx.shadowBlur = 3;
-    ctx.fillText('1  Campfire  5 wood · 3 stone      2  Shelter  8 wood · 2 stone', 16, viewH - 38);
+    ctx.fillText('1  Campfire  5 wood · 3 stone      2  Shelter  8 wood · 2 stone      8  Torch  2 wood · 1 mushroom', 16, viewH - 38);
     ctx.fillText('7  Spike trap  4 wood · 2 stone', 16, viewH - 20);
     ctx.textAlign = 'right';
     ctx.fillText('WASD move · click swing · E gather · P pause · M mute', viewW - 16, viewH - 20);
@@ -829,7 +1037,7 @@ export function createRenderer(canvas) {
   function drawTitle(state, best) {
     ctx.fillStyle = 'rgba(6,10,8,0.45)';
     ctx.fillRect(0, 0, viewW, viewH);
-    const { x, y } = panel(620, 430);
+    const { x, y } = panel(620, 470);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffd76a';
     ctx.font = 'bold 54px Georgia, serif';
@@ -842,22 +1050,25 @@ export function createRenderer(canvas) {
     const lines = [
       'Gather wood, stone, berries and mushrooms by day.',
       'Build a campfire, a shelter and spike traps to hold the night off.',
+      'Bramble boars charge by day — bring them down for meat.',
+      'Light a torch (8) to carry light and hold the wolves back.',
+      'Every third night the blood moon rises and the pack grows bold.',
       'When night falls the wolves come — keep the fire between you and them.',
       'Eat to stay alive. Every dawn you see is another day survived.',
       '',
       'WASD / arrows — move      Mouse — aim      Click — swing the axe',
       'E — gather      1 — campfire      2 — shelter      7 — spike trap',
       '3 — eat berries      6 — eat mushrooms      4 — cook meat at the fire',
-      '5 — eat cooked meat      P — pause',
+      '5 — eat cooked meat      8 — light a torch      P — pause',
     ];
     lines.forEach((line, i) => ctx.fillText(line, viewW / 2, y + 146 + i * 23));
     ctx.fillStyle = '#ffd76a';
     ctx.font = 'bold 18px Georgia, serif';
-    ctx.fillText('Press SPACE or click to begin', viewW / 2, y + 388);
+    ctx.fillText('Press SPACE or click to begin', viewW / 2, y + 428);
     if (best > 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.8)';
       ctx.font = '14px system-ui, sans-serif';
-      ctx.fillText(`Best so far: ${best} day${best === 1 ? '' : 's'} survived`, viewW / 2, y + 414);
+      ctx.fillText(`Best so far: ${best} day${best === 1 ? '' : 's'} survived`, viewW / 2, y + 454);
     }
     ctx.textAlign = 'left';
   }
@@ -889,7 +1100,7 @@ export function createRenderer(canvas) {
     ctx.font = '16px system-ui, sans-serif';
     const rows = [
       `Days survived: ${state.day - 1}`,
-      `Wolves driven off: ${state.stats.wolvesDown}`,
+      `Wolves driven off: ${state.stats.wolvesDown}  ·  Boars brought down: ${state.stats.boarsDown}`,
       `Gathered: ${state.stats.gathered}  ·  Built: ${state.stats.built}  ·  Meals eaten: ${state.stats.eaten}`,
       `Best: ${best} day${best === 1 ? '' : 's'}`,
     ];
@@ -910,10 +1121,12 @@ export function createRenderer(canvas) {
       for (const t of state.traps) drawTrap(t, cam, daylight);
       for (const fire of state.fires) drawFire(fire, cam, state, daylight);
       for (const w of state.wolves) drawWolf(w, cam, daylight);
+      for (const b of state.boars) drawBoar(b, cam, daylight);
       if (screen !== SCREEN_TITLE) drawPlayer(state, cam, daylight);
       drawParticles(state, cam);
       drawRain(state, cam);
       drawNight(state, cam, daylight);
+      drawThreatArrows(state, cam);
       if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) drawHud(state, daylight);
       if (screen === SCREEN_TITLE) drawTitle(state, best);
       else if (screen === SCREEN_PAUSED) drawPaused();

@@ -9,7 +9,7 @@
 // inventory reads like a morning's work, not a warehouse — and once a campfire is
 // lit the day and build scenes stay near it, so the fire, the shelter, the trap and
 // the wanderer all share one frame instead of wandering off to opposite edges.
-import { COSTS, DAY_LENGTH, PLAYER, STEP } from './config.js';
+import { COSTS, DAY_LENGTH, PLAYER, STEP, TORCH } from './config.js';
 import { SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const DAY_SECONDS = 120;
@@ -29,15 +29,18 @@ function dist(ax, ay, bx, by) {
  * The autopilot's next move: walk, gather, build, eat, cook and fight, in that order.
  * With stayNearFire set, it only works nodes within reach of the campfire and walks
  * back to the fire when nothing is close — the frame stays a camp, not a hike.
+ * With pacifist set, it never swings the axe: the night shot's wolves stay alive
+ * to pace around the firelight instead of being cut down before the frame.
  */
-function autopilot(state, stayNearFire) {
+function autopilot(state, stayNearFire, pacifist) {
   const p = state.player;
   const input = { mx: 0, my: 0, gather: false, attack: false, aim: p.facing };
   const night = state.clock >= DAY_LENGTH;
   const fire0 = state.fires[0];
   const nearFire = fire0 && dist(p.x, p.y, fire0.x, fire0.y) < 250;
-  // A wolf in axe range: swing at it — but only once the wanderer is by the fire.
-  // On the way there, the pack follows, which is what puts the threat in the frame.
+  // A wolf — or a charging boar — in axe range: swing at it, but only once the
+  // wanderer is by the fire. On the way there, the pack follows, which is what
+  // puts the threat in the frame.
   let threat = null;
   let threatD = PLAYER.attackRange + 20;
   for (const w of state.wolves) {
@@ -47,7 +50,14 @@ function autopilot(state, stayNearFire) {
       threat = w;
     }
   }
-  if (threat && (state.fires.length === 0 || nearFire)) {
+  for (const b of state.boars) {
+    const d = dist(p.x, p.y, b.x, b.y);
+    if (d < threatD) {
+      threatD = d;
+      threat = b;
+    }
+  }
+  if (threat && !pacifist && (state.fires.length === 0 || nearFire)) {
     input.aim = Math.atan2(threat.y - p.y, threat.x - p.x);
     input.attack = true;
     return input;
@@ -55,6 +65,11 @@ function autopilot(state, stayNearFire) {
   // At night, hold the firelight: the wolves will not cross it, but they pace
   // close around its edge, and any that comes in axe range gets swung at.
   if (night && state.fires.length > 0) {
+    // Light a torch first if the dark is unlit and the pack allows it.
+    if (state.torchT <= 0 && state.inv.wood >= TORCH.cost.wood + 2 && state.inv.mushroom >= TORCH.cost.mushroom) {
+      input.craftTorch = true;
+      return input;
+    }
     const fire = state.fires[0];
     const d = dist(p.x, p.y, fire.x, fire.y);
     if (d > 70) {
@@ -80,6 +95,11 @@ function autopilot(state, stayNearFire) {
   }
   if (state.fires.length > 0 && state.shelters.length > 0 && state.traps.length === 0 && state.inv.wood >= COSTS.trap.wood + 3 && state.inv.stone >= COSTS.trap.stone + 2) {
     input.buildTrap = true;
+    return input;
+  }
+  // A torch for the night ahead, once the camp stands: light before dark.
+  if (state.fires.length > 0 && state.traps.length > 0 && state.torchT <= 0 && state.inv.wood >= TORCH.cost.wood + 2 && state.inv.mushroom >= TORCH.cost.mushroom) {
+    input.craftTorch = true;
     return input;
   }
   if (p.hunger < 45 && state.inv.berry > 0) input.eatBerry = true;
@@ -181,12 +201,15 @@ export function stageShot(name, world) {
     // Let the pack close in, and let the wanderer settle by the fire, so the frame
     // holds the firelight, the wanderer and a wolf at its edge all at once. Wait
     // until a wolf is truly in the frame — a threat the judge cannot see is no threat.
+    // The wait runs pacifist, so the pack is still alive when the frame is taken,
+    // and it stops well before dawn, so the night is still deep and the moon is up.
     for (let t = 0; t < 45; t += SAMPLE) {
-      world.step(SAMPLE, autopilot(world.state, false));
+      world.step(SAMPLE, autopilot(world.state, false, true));
       const p = world.state.player;
       const fire = world.state.fires[0];
       const nearFire = fire && Math.hypot(p.x - fire.x, p.y - fire.y) < 110;
       const nearWolf = world.state.wolves.some((w) => Math.hypot(w.x - p.x, w.y - p.y) < 320);
+      if (world.state.clock > 130) break;
       if (nearFire && nearWolf) break;
     }
     return { screen: SCREEN_PLAY, best: 0 };

@@ -37,6 +37,29 @@ export const TRAP = {
   damage: 1,
 };
 
+export const BOAR = {
+  radius: 17,
+  speed: 148, // its amble; a charge is faster
+  chargeSpeed: 205,
+  chargeRange: 320, // inside this, it lowers its head and comes at the wanderer
+  hp: 4,
+  damage: 6,
+  biteCooldown: 1.2,
+  maxBoars: 3,
+};
+
+export const TORCH = {
+  cost: { wood: 2, mushroom: 1 },
+  burnSeconds: 45, // each crafting adds this much burn, up to the cap
+  maxBurn: 90,
+  lightRadius: 170,
+  keepAway: 100, // wolves will not step inside a lit torch's glow
+};
+
+export const BLOOD_MOON_EVERY = 3; // every third night the moon runs red
+export const BLOOD_MOON_EXTRA_WOLVES = 2;
+export const BLOOD_MOON_SPEED_MULT = 1.15;
+
 export const COSTS = {
   campfire: { wood: 5, stone: 3 },
   shelter: { wood: 8, stone: 2 },

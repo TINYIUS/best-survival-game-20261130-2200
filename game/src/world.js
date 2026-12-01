@@ -2,8 +2,9 @@
 // and shelters the player builds, the wolves that come out at night, and the day/night
 // and weather rhythms that drive them all. No rendering lives here, only rules.
 import {
-  BEST_KEY, COSTS, CYCLE, DAY_LENGTH, FIRE_HEAL, FIRE_RADIUS, FOOD, HUNGER_DRAIN,
-  NIGHT_LENGTH, PLAYER, RAIN_HUNGER_MULT, SHELTER_HEAL, STARVE_DAMAGE, TRAP, WOLF, WORLD,
+  BEST_KEY, BLOOD_MOON_EVERY, BLOOD_MOON_EXTRA_WOLVES, BLOOD_MOON_SPEED_MULT, BOAR,
+  COSTS, CYCLE, DAY_LENGTH, FIRE_HEAL, FIRE_RADIUS, FOOD, HUNGER_DRAIN,
+  NIGHT_LENGTH, PLAYER, RAIN_HUNGER_MULT, SHELTER_HEAL, STARVE_DAMAGE, TORCH, TRAP, WOLF, WORLD,
 } from './config.js';
 
 export const EVENT_NONE = 0;
@@ -18,6 +19,7 @@ export const EVENT_NIGHT = 128;
 export const EVENT_DAY = 256;
 export const EVENT_OVER = 512;
 export const EVENT_SWING = 1024;
+export const EVENT_BOAR_CHARGE = 2048;
 
 const NODE_KINDS = {
   tree: { resource: 'wood', max: 3, radius: 22 },
@@ -71,7 +73,7 @@ function scatterNodes(rng) {
 }
 
 function scatterDecor(rng) {
-  const decor = { tufts: [], flowers: [], stones: [], patches: [], fireflies: [] };
+  const decor = { tufts: [], flowers: [], stones: [], patches: [], fireflies: [], leaves: [] };
   for (let i = 0; i < 420; i += 1) {
     decor.tufts.push({ x: rng.range(30, WORLD.width - 30), y: rng.range(30, WORLD.height - 30), s: rng.range(0.7, 1.4), ph: rng.range(0, 6.28) });
   }
@@ -88,6 +90,10 @@ function scatterDecor(rng) {
   // Fireflies that only the night shows, drifting over the clearing.
   for (let i = 0; i < 42; i += 1) {
     decor.fireflies.push({ x: rng.range(60, WORLD.width - 60), y: rng.range(60, WORLD.height - 60), ph: rng.range(0, 6.28), sp: rng.range(0.3, 0.9) });
+  }
+  // Leaves and pollen drifting on the day wind, so the air itself moves.
+  for (let i = 0; i < 46; i += 1) {
+    decor.leaves.push({ x: rng.range(30, WORLD.width - 30), y: rng.range(30, WORLD.height - 30), ph: rng.range(0, 6.28), sp: rng.range(6, 22), size: rng.range(2, 4.5), hue: rng.pick(['#c9d67a', '#e8c96a', '#d8e8a0', '#b8c96a']) });
   }
   return decor;
 }
@@ -108,11 +114,14 @@ export function createWorld(rng) {
     shelters: [],
     traps: [],
     wolves: [],
+    boars: [],
+    torchT: 0, // seconds of torch burn left; 0 means no torch lit
+    nextBoarAt: 20, // the first boar wanders in partway through day 1
     particles: [],
     floaters: [],
     messages: [],
     decor: null,
-    stats: { gathered: 0, built: 0, wolvesDown: 0, eaten: 0, cooked: 0 },
+    stats: { gathered: 0, built: 0, wolvesDown: 0, boarsDown: 0, eaten: 0, cooked: 0, torchesLit: 0 },
     over: false,
     overReason: '',
     nightSpawned: false,
@@ -147,11 +156,14 @@ export function createWorld(rng) {
       state.shelters = [];
       state.traps = [];
       state.wolves = [];
+      state.boars = [];
+      state.torchT = 0;
+      state.nextBoarAt = 20;
       state.particles = [];
       state.floaters = [];
       state.messages = [];
       state.decor = scatterDecor(rng);
-      state.stats = { gathered: 0, built: 0, wolvesDown: 0, eaten: 0, cooked: 0 };
+      state.stats = { gathered: 0, built: 0, wolvesDown: 0, boarsDown: 0, eaten: 0, cooked: 0, torchesLit: 0 };
       state.over = false;
       state.overReason = '';
       state.nightSpawned = false;
@@ -249,16 +261,52 @@ function nearestShelter(state, x, y) {
 }
 
 function spawnWolves(state) {
-  const count = Math.min(WOLF.nightSpawn + (state.day - 1), WOLF.maxWolves);
+  const bloodMoon = state.day % BLOOD_MOON_EVERY === 0;
+  const count = Math.min(WOLF.nightSpawn + (state.day - 1) + (bloodMoon ? BLOOD_MOON_EXTRA_WOLVES : 0), WOLF.maxWolves + BLOOD_MOON_EXTRA_WOLVES);
   const p = state.player;
   for (let i = 0; i < count; i += 1) {
     const angle = Math.random() * Math.PI * 2;
     const r = 520 + Math.random() * 160;
     const x = Math.max(60, Math.min(WORLD.width - 60, p.x + Math.cos(angle) * r));
     const y = Math.max(60, Math.min(WORLD.height - 60, p.y + Math.sin(angle) * r));
-    state.wolves.push({ x, y, hp: WOLF.hp, radius: WOLF.radius, biteCd: 0, trapCd: 0, growlT: Math.random() * 2, hurtT: 0, phase: Math.random() * 6.28 });
+    state.wolves.push({ x, y, hp: WOLF.hp, radius: WOLF.radius, speed: WOLF.speed * (bloodMoon ? BLOOD_MOON_SPEED_MULT : 1), biteCd: 0, trapCd: 0, growlT: Math.random() * 2, hurtT: 0, phase: Math.random() * 6.28 });
   }
-  addMessage(state, `Night ${state.day}: ${count} wolves prowl the wood…`);
+  addMessage(state, bloodMoon ? `Blood moon — night ${state.day}: ${count} wolves prowl the wood…` : `Night ${state.day}: ${count} wolves prowl the wood…`);
+}
+
+/** The day's own threat: a bramble boar wanders in from the treeline. */
+function spawnBoars(state, count) {
+  const p = state.player;
+  for (let i = 0; i < count; i += 1) {
+    const angle = Math.random() * Math.PI * 2;
+    const r = 480 + Math.random() * 180;
+    const x = Math.max(60, Math.min(WORLD.width - 60, p.x + Math.cos(angle) * r));
+    const y = Math.max(60, Math.min(WORLD.height - 60, p.y + Math.sin(angle) * r));
+    state.boars.push({ x, y, hp: BOAR.hp, radius: BOAR.radius, biteCd: 0, trapCd: 0, hurtT: 0, charging: false, recoverT: 0, phase: Math.random() * 6.28, wx: Math.random() * Math.PI * 2 });
+  }
+  if (count === 1) addMessage(state, 'A bramble boar snuffles out of the thicket…');
+  else addMessage(state, `${count} bramble boars wander in from the treeline…`);
+}
+
+/** A boar brought down — by axe or by trap — drops two raw meat and is counted once. */
+function boarDown(state, index) {
+  const b = state.boars[index];
+  state.boars.splice(index, 1);
+  state.inv.meat += 2;
+  state.stats.boarsDown += 1;
+  burst(state, b.x, b.y, '#8a6a4a', 16, 140);
+  addFloater(state, b.x, b.y - 30, '+2 raw meat', '#ffd27a');
+  addMessage(state, 'Boar brought down — its meat is yours. Cook it at the fire.');
+  return EVENT_WOLF_DOWN;
+}
+
+/** The one thing the wanderer should be doing next, for the HUD's goal line. */
+export function currentObjective(state) {
+  if (state.fires.length === 0) return 'Build a campfire — press 1';
+  if (state.shelters.length === 0) return 'Build a shelter — press 2';
+  if (state.stats.wolvesDown + state.stats.boarsDown < 1) return 'Drive off a wolf or a boar';
+  if (state.day < BLOOD_MOON_EVERY) return `Survive to Day ${BLOOD_MOON_EVERY} — the blood moon rises`;
+  return 'Survive — every dawn counts';
 }
 
 function stepWorld(state, dt, input) {
@@ -273,13 +321,30 @@ function stepWorld(state, dt, input) {
     state.clock -= CYCLE;
     state.day += 1;
     state.nightSpawned = false;
+    state.nextBoarAt = state.time + 15;
     events |= EVENT_DAY;
   }
   const night = state.clock >= DAY_LENGTH;
   if (night && !wasNight && !state.nightSpawned) {
     state.nightSpawned = true;
+    // The boars retreat into the thicket as the wolves come out.
+    if (state.boars.length > 0) state.boars = [];
     spawnWolves(state);
     events |= EVENT_NIGHT;
+  }
+  // Boars wander in during the day, a few at a time, never more than the cap.
+  if (!night && state.time >= state.nextBoarAt && state.boars.length < BOAR.maxBoars) {
+    const batch = Math.min(1 + Math.floor((state.day - 1) / 2), BOAR.maxBoars - state.boars.length);
+    spawnBoars(state, batch);
+    state.nextBoarAt = state.time + 45 + Math.random() * 30;
+  }
+  // A lit torch burns down; when it dies the dark closes back in.
+  if (state.torchT > 0) {
+    state.torchT -= dt;
+    if (state.torchT <= 0) {
+      state.torchT = 0;
+      addMessage(state, 'The torch gutters out — the dark closes in.');
+    }
   }
 
   // Weather: a rain shower may roll in during the day, then pass.
@@ -441,6 +506,21 @@ function stepWorld(state, dt, input) {
       addMessage(state, 'Spike trap set — wolves that cross it will bleed.');
     });
   }
+  // ---- the torch: wood and mushroom pitch, a light to carry into the dark ----
+  if (input.craftTorch) {
+    if (state.inv.wood < TORCH.cost.wood || state.inv.mushroom < TORCH.cost.mushroom) {
+      addMessage(state, `A torch needs ${TORCH.cost.wood} wood and ${TORCH.cost.mushroom} mushroom.`);
+    } else {
+      state.inv.wood -= TORCH.cost.wood;
+      state.inv.mushroom -= TORCH.cost.mushroom;
+      const wasLit = state.torchT > 0;
+      state.torchT = Math.min(TORCH.maxBurn, state.torchT + TORCH.burnSeconds);
+      state.stats.torchesLit += 1;
+      events |= EVENT_BUILD;
+      burst(state, p.x, p.y - 10, '#ffb347', 10, 100);
+      addMessage(state, wasLit ? 'Torch fed — it burns brighter.' : 'Torch lit — its light holds the wolves back.');
+    }
+  }
 
   // ---- eating and cooking: berries now, meat cooked at the fire ----
   if (input.eatBerry) {
@@ -490,23 +570,28 @@ function stepWorld(state, dt, input) {
     p.attackCd = PLAYER.attackCooldown;
     p.swingT = 0.22;
     events |= EVENT_SWING;
-    for (let i = state.wolves.length - 1; i >= 0; i -= 1) {
-      const w = state.wolves[i];
-      const d = dist(p.x, p.y, w.x, w.y);
-      if (d > PLAYER.attackRange + w.radius) continue;
-      const ang = Math.atan2(w.y - p.y, w.x - p.x);
-      let diff = Math.abs(ang - p.facing);
-      if (diff > Math.PI) diff = Math.PI * 2 - diff;
-      if (diff > PLAYER.attackArc / 2 + 0.25) continue;
-      w.hp -= PLAYER.attackDamage;
-      w.hurtT = 0.3;
-      const kb = 130;
-      w.x += Math.cos(ang) * kb * dt * 8;
-      w.y += Math.sin(ang) * kb * dt * 8;
-      burst(state, w.x, w.y, '#c94f43', 8, 110);
-      addFloater(state, w.x, w.y - 24, 'hit!', '#ffb3a0');
-      if (w.hp <= 0) events |= wolfDown(state, i);
+    // One swing can bite a wolf or a boar: the same arc, the same axe.
+    function swingAt(list, down) {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const w = list[i];
+        const d = dist(p.x, p.y, w.x, w.y);
+        if (d > PLAYER.attackRange + w.radius) continue;
+        const ang = Math.atan2(w.y - p.y, w.x - p.x);
+        let diff = Math.abs(ang - p.facing);
+        if (diff > Math.PI) diff = Math.PI * 2 - diff;
+        if (diff > PLAYER.attackArc / 2 + 0.25) continue;
+        w.hp -= PLAYER.attackDamage;
+        w.hurtT = 0.3;
+        const kb = 130;
+        w.x += Math.cos(ang) * kb * dt * 8;
+        w.y += Math.sin(ang) * kb * dt * 8;
+        burst(state, w.x, w.y, '#c94f43', 8, 110);
+        addFloater(state, w.x, w.y - 24, 'hit!', '#ffb3a0');
+        if (w.hp <= 0) events |= down(state, i);
+      }
     }
+    swingAt(state.wolves, wolfDown);
+    swingAt(state.boars, boarDown);
   }
 
   // ---- wolves: they circle the firelight, then rush the wanderer ----
@@ -516,7 +601,7 @@ function stepWorld(state, dt, input) {
     if (w.trapCd > 0) w.trapCd -= dt;
     if (w.hurtT > 0) w.hurtT -= dt;
     w.phase += dt;
-    // A spike trap cuts any wolf that crosses it.
+    // A spike trap cuts any beast that crosses it — wolf or boar alike.
     if (w.trapCd <= 0) {
       for (const t of state.traps) {
         if (dist(w.x, w.y, t.x, t.y) < TRAP.radius + WOLF.radius * 0.6) {
@@ -546,14 +631,24 @@ function stepWorld(state, dt, input) {
         w.growlT = 3 + Math.random() * 3;
         addFloater(state, w.x, w.y - 26, 'grrr…', '#c9cedb');
       } else w.growlT -= dt;
+    } else if (state.torchT > 0 && d < TORCH.keepAway) {
+      // A lit torch holds them off the same way a fire does, at arm's length.
+      const ta = Math.atan2(w.y - p.y, w.x - p.x);
+      const radial = d < TORCH.keepAway + 20 ? 1 : -0.4;
+      ax = Math.cos(ta) * radial + Math.cos(ta + Math.PI / 2) * 0.5;
+      ay = Math.sin(ta) * radial + Math.sin(ta + Math.PI / 2) * 0.5;
+      if (w.growlT <= 0) {
+        w.growlT = 3 + Math.random() * 3;
+        addFloater(state, w.x, w.y - 26, 'grrr…', '#c9cedb');
+      } else w.growlT -= dt;
     } else if (d > 26) {
       const a = Math.atan2(p.y - w.y, p.x - w.x);
       ax = Math.cos(a);
       ay = Math.sin(a);
     }
     const wl = Math.hypot(ax, ay) || 1;
-    w.x += (ax / wl) * WOLF.speed * dt;
-    w.y += (ay / wl) * WOLF.speed * dt;
+    w.x += (ax / wl) * w.speed * dt;
+    w.y += (ay / wl) * w.speed * dt;
     w.x = Math.max(30, Math.min(WORLD.width - 30, w.x));
     w.y = Math.max(30, Math.min(WORLD.height - 30, w.y));
     if (d < 34 && w.biteCd <= 0) {
@@ -562,6 +657,75 @@ function stepWorld(state, dt, input) {
       p.hurtT = 0.4;
       burst(state, p.x, p.y, '#c94f43', 10, 120);
       addFloater(state, p.x, p.y - 30, `-${WOLF.damage}`, '#ff8a7a');
+      events |= EVENT_HIT;
+    }
+  }
+
+  // ---- boars: they amble, snuffle, and charge when the wanderer comes close ----
+  for (let i = state.boars.length - 1; i >= 0; i -= 1) {
+    const b = state.boars[i];
+    if (b.biteCd > 0) b.biteCd -= dt;
+    if (b.trapCd > 0) b.trapCd -= dt;
+    if (b.hurtT > 0) b.hurtT -= dt;
+    b.phase += dt;
+    if (b.trapCd <= 0) {
+      for (const t of state.traps) {
+        if (dist(b.x, b.y, t.x, t.y) < TRAP.radius + BOAR.radius * 0.6) {
+          b.hp -= TRAP.damage;
+          b.hurtT = 0.3;
+          b.trapCd = WOLF.trapCooldown;
+          burst(state, b.x, b.y, '#c94f43', 8, 110);
+          addFloater(state, b.x, b.y - 24, 'trap!', '#ffb3a0');
+          if (b.hp <= 0) events |= boarDown(state, i);
+          break;
+        }
+      }
+      if (b.hp <= 0) continue;
+    }
+    const d = dist(b.x, b.y, p.x, p.y);
+    const wasCharging = b.charging;
+    b.charging = d < BOAR.chargeRange;
+    if (b.charging && !wasCharging) {
+      addFloater(state, b.x, b.y - 30, 'snort!', '#d8c9a8');
+      events |= EVENT_BOAR_CHARGE;
+    }
+    let bx = 0;
+    let by = 0;
+    if (b.recoverT > 0) {
+      // After a bite the boar shakes its head and steadies itself: the wanderer's
+      // window to swing back. It does not move while it recovers.
+      b.recoverT -= dt;
+    } else if (b.charging && d > 40) {
+      // It charges until it is on the wanderer, then stands its ground to bite.
+      const a = Math.atan2(p.y - b.y, p.x - b.x);
+      bx = Math.cos(a);
+      by = Math.sin(a);
+      b.x += bx * BOAR.chargeSpeed * dt;
+      b.y += by * BOAR.chargeSpeed * dt;
+    } else if (!b.charging) {
+      // Amble — but always downwind of the wanderer: the boar smells the camp
+      // and drifts toward it, so it always closes in and eventually charges.
+      const toPlayer = Math.atan2(p.y - b.y, p.x - b.x);
+      let diff = toPlayer - b.wx;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      b.wx += diff * dt * 0.9 + (Math.random() - 0.5) * 0.4 * dt;
+      b.x += Math.cos(b.wx) * BOAR.speed * 0.5 * dt;
+      b.y += Math.sin(b.wx) * BOAR.speed * 0.5 * dt;
+    }
+    b.x = Math.max(30, Math.min(WORLD.width - 30, b.x));
+    b.y = Math.max(30, Math.min(WORLD.height - 30, b.y));
+    if (d < 38 && b.biteCd <= 0) {
+      b.biteCd = BOAR.biteCooldown;
+      b.recoverT = 0.9;
+      p.health -= BOAR.damage;
+      p.hurtT = 0.4;
+      // The charge shoves the wanderer back a step.
+      const ka = Math.atan2(p.y - b.y, p.x - b.x);
+      p.x = Math.max(30, Math.min(WORLD.width - 30, p.x + Math.cos(ka) * 26));
+      p.y = Math.max(30, Math.min(WORLD.height - 30, p.y + Math.sin(ka) * 26));
+      burst(state, p.x, p.y, '#c94f43', 10, 120);
+      addFloater(state, p.x, p.y - 30, `-${BOAR.damage}`, '#ff8a7a');
       events |= EVENT_HIT;
     }
   }

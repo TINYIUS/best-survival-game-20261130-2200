@@ -82,6 +82,7 @@ export function createSounds() {
     swing() { noise(0.12, 0.18, 2400); },
     wolfHit() { tone(320, 0.1, 'square', 0.2, 140); },
     wolfDie() { tone(420, 0.5, 'sawtooth', 0.22, 50); },
+    grunt() { tone(110, 0.3, 'sawtooth', 0.2, 70); tone(90, 0.25, 'square', 0.12, 60); },
     growl() { tone(85, 0.7, 'sawtooth', 0.16, 55); },
     build() { noise(0.25, 0.35, 700); tone(220, 0.18, 'triangle', 0.2, 110); },
     cook() { noise(0.4, 0.25, 1600); tone(520, 0.3, 'sine', 0.12, 780); },
